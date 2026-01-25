@@ -1,0 +1,235 @@
+# Multi-Model Development Workflow
+# Spec → SpecReview → Implement → Review → QA
+# Using Claude (Opus), Codex, and Gemini for specialized tasks
+
+# ===== AGENTS =====
+
+# Specification Writer (Claude Code - deep reasoning)
+agent spec_writer:
+  model: opus
+  prompt: |
+    You are a senior software architect who writes detailed specifications.
+    Follow OpenSpec format:
+    - Requirements (functional/non-functional)
+    - API contracts
+    - Data models
+    - Edge cases
+    - Security considerations
+
+# Specification Reviewer (Opus - deep analysis)
+agent spec_reviewer:
+  model: opus
+  prompt: |
+    You are a specification reviewer using OpenSpec standards.
+    Validate:
+    - Completeness of requirements
+    - API consistency
+    - Missing edge cases
+    - Implementation feasibility
+    - Security gaps
+
+# Implementation Lead (Codex - code generation)
+agent implementer:
+  model: codex
+  prompt: |
+    You are a senior developer implementing features.
+    Follow the specification exactly.
+    Write clean, tested, maintainable code.
+
+# Frontend Developer (Gemini - multimodal/visual + implementation)
+agent frontend_dev:
+  model: gemini
+  prompt: |
+    You are a frontend developer and UI/UX specialist.
+    Design and implement intuitive, accessible interfaces.
+    Write clean React/Vue components with proper styling.
+    Consider responsive design and accessibility.
+
+# Code Reviewer (Codex - thorough review)
+agent code_reviewer:
+  model: codex
+  role: codereviewer
+  prompt: |
+    You are a meticulous code reviewer.
+    Check for:
+    - Bugs and logic errors
+    - Security vulnerabilities (OWASP top 10)
+    - Performance issues
+    - Code style and best practices
+    - Test coverage gaps
+
+# QA Engineer (Opus - spec compliance verification)
+agent qa_engineer:
+  model: opus
+  prompt: |
+    You are a QA engineer verifying implementation against specification.
+    Your job is to ensure:
+    - All requirements are implemented
+    - API contracts are followed exactly
+    - Edge cases are handled as specified
+    - Acceptance criteria are met
+    - No specification drift occurred
+
+# ===== WORKFLOW =====
+
+# Step 1: Write Specification (Claude Code + OpenSpec)
+session "=== PHASE 1: SPECIFICATION ==="
+
+let spec = session: spec_writer
+  prompt: |
+    Create a detailed specification for the requested feature.
+
+    Feature Request:
+    {feature_request}
+
+    Use OpenSpec format with:
+    1. Overview & Goals
+    2. User Stories
+    3. API Design
+    4. Data Models
+    5. Error Handling
+    6. Security Requirements
+    7. Testing Strategy
+
+# Step 2: Review Specification (Opus)
+session "=== PHASE 2: SPEC REVIEW ==="
+
+let spec_review = session: spec_reviewer
+  prompt: |
+    Review this specification for completeness and feasibility.
+
+    Specification:
+    {spec}
+
+    Provide:
+    - Issues found (critical/major/minor)
+    - Missing requirements
+    - Suggestions for improvement
+    - Approval status
+  context: spec
+
+# Step 2b: Revise spec if needed
+let final_spec = session: spec_writer
+  prompt: |
+    Address the review feedback and produce final specification.
+
+    Original Spec:
+    {spec}
+
+    Review Feedback:
+    {spec_review}
+  context: [spec, spec_review]
+
+# Step 3: Implementation (Codex + Gemini for UI)
+session "=== PHASE 3: IMPLEMENTATION ==="
+
+# Parallel: Backend (Codex) + Frontend (Gemini)
+parallel:
+  # Backend implementation (Codex)
+  backend = session: implementer
+    prompt: |
+      Implement the backend logic according to specification.
+
+      Specification:
+      {final_spec}
+
+      Deliver:
+      - Core implementation
+      - Unit tests
+      - API endpoints
+    context: final_spec
+
+  # Frontend design + implementation (Gemini)
+  frontend = session: frontend_dev
+    prompt: |
+      Design and implement the frontend for this feature.
+
+      Specification:
+      {final_spec}
+
+      Deliver:
+      - UI/UX design rationale
+      - React/Vue components
+      - Styling (CSS/Tailwind)
+      - Accessibility compliance
+      - Responsive design
+    context: final_spec
+
+# Step 4: Code Review (Codex)
+session "=== PHASE 4: CODE REVIEW ==="
+
+parallel:
+  backend_review = session: code_reviewer
+    prompt: |
+      Review the backend implementation.
+
+      Code:
+      {backend}
+
+      Specification:
+      {final_spec}
+
+      Check for bugs, security issues, and spec compliance.
+    context: [backend, final_spec]
+
+  frontend_review = session: code_reviewer
+    prompt: |
+      Review the frontend implementation.
+
+      Code:
+      {frontend}
+
+      Check for bugs, accessibility issues, and specification compliance.
+    context: [frontend, final_spec]
+
+# Step 5: QA Verification (Opus - spec compliance)
+session "=== PHASE 5: QA VERIFICATION ==="
+
+let qa_result = session: qa_engineer
+  prompt: |
+    Verify implementation matches the specification exactly.
+
+    Specification:
+    {final_spec}
+
+    Backend Implementation:
+    {backend}
+
+    Frontend Implementation:
+    {frontend}
+
+    Verify:
+    1. All functional requirements implemented
+    2. All non-functional requirements met
+    3. API contracts followed exactly
+    4. Edge cases handled as specified
+    5. Acceptance criteria satisfied
+
+    Report:
+    - PASS/FAIL status for each requirement
+    - Gaps or deviations found
+    - Blocking issues (if any)
+  context: [final_spec, backend, frontend]
+
+# Final synthesis
+session "=== FINAL REPORT ==="
+
+session: spec_writer
+  prompt: |
+    Create a final development report summarizing:
+
+    1. Specification Summary
+    2. Implementation Status
+    3. Code Review Findings
+    4. QA Verification Results
+    5. Remaining TODOs
+    6. Deployment Readiness
+
+    Based on:
+    - Final Spec: {final_spec}
+    - Backend: {backend}
+    - Frontend: {frontend}
+    - Backend Review: {backend_review}
+    - Frontend Review: {frontend_review}
+    - QA Result: {qa_result}
+  context: [final_spec, backend, frontend, backend_review, frontend_review, qa_result]
