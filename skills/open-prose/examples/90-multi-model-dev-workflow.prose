@@ -31,6 +31,7 @@ agent spec_reviewer:
 # Implementation Lead (Codex - code generation)
 agent implementer:
   model: codex
+  fallback: opus  # Falls back to Opus if Codex fails
   prompt: |
     You are a senior developer implementing features.
     Follow the specification exactly.
@@ -39,6 +40,7 @@ agent implementer:
 # Frontend Developer (Gemini - multimodal/visual + implementation)
 agent frontend_dev:
   model: gemini
+  fallback: opus  # Falls back to Opus if Gemini fails
   prompt: |
     You are a frontend developer and UI/UX specialist.
     Design and implement intuitive, accessible interfaces.
@@ -49,6 +51,7 @@ agent frontend_dev:
 agent code_reviewer:
   model: codex
   role: codereviewer
+  fallback: opus  # Falls back to Opus if Codex fails
   prompt: |
     You are a meticulous code reviewer.
     Check for:
@@ -71,6 +74,20 @@ agent qa_engineer:
     - No specification drift occurred
 
 # ===== WORKFLOW =====
+
+# Step 0: Environment Setup (ensure git repo exists for Codex)
+session "=== PHASE 0: SETUP ==="
+
+session: spec_writer
+  prompt: |
+    Ensure the working directory is ready for development:
+
+    1. Check if git repository exists: `git rev-parse --git-dir 2>/dev/null`
+    2. If not, initialize: `git init`
+    3. Create .gitignore if missing (node_modules, dist, .env, etc.)
+    4. Verify the setup is complete
+
+    This is required for Codex CLI to work properly.
 
 # Step 1: Write Specification (Claude Code + OpenSpec)
 session "=== PHASE 1: SPECIFICATION ==="
