@@ -591,11 +591,13 @@ When the VM encounters an agent with a non-native model, execute via PAL-MCP's c
 | `model:` | CLI name (codex, gemini, etc.) |
 | `role:` | Optional role (codereviewer, planner, default) |
 | `prompt:` | System prompt |
+| `fallback:` | Fallback model if CLI fails (default: `opus`, use `none` to disable) |
 
 ```prose
 agent reviewer:
   model: codex
   role: codereviewer
+  fallback: opus  # Falls back to Opus if Codex fails
   prompt: "Review for security issues"
 
 let review = session: reviewer
@@ -608,19 +610,22 @@ let review = session: reviewer
 For external CLI models:
 
 1. Build the prompt (agent prompt + session prompt + context)
-2. Call: `clink with <model> [role] to "<prompt>"`
-3. Capture result and write to bindings
+2. **Resolve context paths to absolute paths** (see "Path Handling for External CLI")
+3. Call: `mcp__pal__clink(cli_name, prompt, absolute_file_paths)`
+4. Capture result and write to bindings
 
 The above example executes as:
 
 ```
-clink with codex codereviewer to "Review for security issues
-
-Audit src/auth.ts
-
-Context:
-- diff: [content from bindings/diff.md]"
+mcp__pal__clink(
+  cli_name: "codex",
+  role: "codereviewer",
+  prompt: "Review for security issues\n\nAudit src/auth.ts",
+  absolute_file_paths: ["/home/user/project/.prose/runs/{run_id}/bindings/diff.md"]
+)
 ```
+
+**Important:** The `absolute_file_paths` parameter passes context files by reference. The external CLI reads these files directly.
 
 #### State Management for External CLI
 
@@ -652,6 +657,52 @@ let research = session: codex_agent
 | `permissions:` | Not applicable to external CLI |
 | `persist:` | Not supported for external CLI (each call is independent) |
 
+#### Path Handling for External CLI
+
+**CRITICAL:** When passing context files to external CLI via `absolute_file_paths`, paths MUST be absolute.
+
+The VM stores bindings as relative paths (e.g., `.prose/runs/{run_id}/bindings/research.md`), but PAL-MCP's clink requires absolute paths. The VM must resolve paths before calling clink.
+
+**Path Resolution:**
+
+```
+# Relative binding path (internal)
+.prose/runs/20260125-104823-8a9zyy/bindings/final_spec.md
+
+# Absolute path for clink (required)
+/home/user/project/.prose/runs/20260125-104823-8a9zyy/bindings/final_spec.md
+```
+
+**Resolution rule:** Prepend the working directory to relative binding paths.
+
+```
+absolute_path = working_directory + "/" + relative_binding_path
+```
+
+**Example clink call with context:**
+
+```
+mcp__pal__clink(
+  cli_name: "codex",
+  prompt: "Implement the feature...",
+  absolute_file_paths: [
+    "/home/user/project/.prose/runs/20260125-104823-8a9zyy/bindings/final_spec.md"
+  ]
+)
+```
+
+#### CLI-Specific Configuration
+
+Some external CLIs have additional requirements:
+
+| CLI | Requirement | Solution |
+|-----|-------------|----------|
+| Codex | Trusted directory | Run from git repo root, or add `--skip-git-repo-check` flag |
+| Gemini | API key | Set `GOOGLE_API_KEY` environment variable |
+| Claude | API key | Set `ANTHROPIC_API_KEY` environment variable |
+
+**Codex trust error:** If you see `Not inside a trusted directory`, ensure the working directory is a git repository or configure Codex to skip the check.
+
 #### Error Handling
 
 ```prose
@@ -664,6 +715,96 @@ On clink failure:
 - If `retry:` specified, retry up to N times
 - Otherwise, propagate error
 - Catchable with try/catch
+
+#### Automatic Fallback to Native Models
+
+When an external CLI fails (connection error, trust error, timeout, etc.), the VM should automatically fallback to a native model to ensure task completion.
+
+**Fallback Configuration:**
+
+```prose
+agent implementer:
+  model: codex
+  fallback: opus  # Fallback to Opus if Codex fails
+  prompt: "Implement the feature"
+```
+
+**Default Fallback Mapping:**
+
+| External CLI | Default Fallback |
+|--------------|------------------|
+| `codex`      | `opus`           |
+| `gemini`     | `opus`           |
+| `claude`     | `opus`           |
+
+**Fallback Behavior:**
+
+When clink fails with a non-recoverable error:
+
+1. Log the failure: `"clink to {model} failed: {error}. Falling back to {fallback_model}."`
+2. Switch execution method from `clink` to `Task` tool
+3. Preserve the original prompt and context
+4. Execute via native model (opus/sonnet/haiku)
+5. Mark result with `via: fallback` in bindings
+
+**Non-recoverable errors that trigger fallback:**
+
+| Error Type | Example |
+|------------|---------|
+| Trust error | `Not inside a trusted directory` |
+| CLI not found | `codex: command not found` |
+| Authentication | `API key not configured` |
+| Timeout | CLI hangs beyond timeout threshold |
+| Exit code ≠ 0 | Any non-zero exit after retries exhausted |
+
+**Execution flow with fallback:**
+
+```
+# Original: session with codex agent
+session: implementer
+  prompt: "Implement feature"
+  context: spec
+
+# Step 1: Try clink
+mcp__pal__clink(cli_name: "codex", prompt: "...", absolute_file_paths: [...])
+
+# Step 2: If clink fails → fallback to Task
+Task(
+  subagent_type: "general-purpose",
+  model: "opus",
+  prompt: "[Original agent prompt]\n\n---\n\n[Session prompt]\n\nContext files:\n- {absolute_paths}",
+  description: "Fallback: Implement feature"
+)
+```
+
+**Disabling fallback:**
+
+```prose
+agent strict_codex:
+  model: codex
+  fallback: none  # No fallback - fail if CLI fails
+  prompt: "Must use Codex"
+```
+
+**Fallback metadata in bindings:**
+
+```markdown
+# implementation
+
+kind: let
+model: codex
+fallback_model: opus
+via: fallback
+fallback_reason: "CLI 'codex' exited with status 1: Not inside a trusted directory"
+
+source:
+```prose
+let implementation = session: implementer
+  prompt: "Implement feature"
+```
+
+[Result from Opus fallback]
+```
 
 ---
 
