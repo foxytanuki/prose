@@ -9,7 +9,7 @@ agent spec_writer:
   model: opus
   prompt: |
     You are a senior software architect who writes detailed specifications.
-    Follow OpenSpec format:
+    Include:
     - Requirements (functional/non-functional)
     - API contracts
     - Data models
@@ -20,7 +20,7 @@ agent spec_writer:
 agent spec_reviewer:
   model: opus
   prompt: |
-    You are a specification reviewer using OpenSpec standards.
+    You are a specification reviewer.
     Validate:
     - Completeness of requirements
     - API consistency
@@ -99,7 +99,7 @@ let spec = session: spec_writer
     Feature Request:
     {feature_request}
 
-    Use OpenSpec format with:
+    Include the following sections:
     1. Overview & Goals
     2. User Stories
     3. API Design
