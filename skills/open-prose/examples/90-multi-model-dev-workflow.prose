@@ -84,7 +84,7 @@ session: spec_writer
 
     1. Check if git repository exists: `git rev-parse --git-dir 2>/dev/null`
     2. If not, initialize: `git init`
-    3. Create .gitignore if missing (node_modules, dist, .env, etc.)
+    3. Create .gitignore if missing (node_modules, dist, .env, .prose, etc.)
     4. Verify the setup is complete
 
     This is required for Codex CLI to work properly.
