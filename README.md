@@ -149,6 +149,25 @@ cd ~/.config/agents/skills/open-prose && git pull
 | Error Handling | `try`/`catch`/`finally`, `retry` |
 | Pipelines | `items \| map: session "..."` |
 | Conditionals | `if **condition**:` / `choice **criteria**:` |
+| External CLI | `model: codex` / `model: gemini` (requires PAL MCP) |
+
+### Optional: External CLI Models
+
+OpenProse can delegate to external CLI models (Codex, Gemini, Claude CLI) via [PAL MCP](https://github.com/proxed-ai/pal). This enables multi-model workflows:
+
+```prose
+agent reviewer:
+  model: codex
+  role: codereviewer
+  prompt: "Review for security issues"
+
+let review = session: reviewer
+  prompt: "Audit src/auth.ts"
+```
+
+**Requirements:**
+- PAL MCP server configured with desired CLI clients
+- Claude Code MCP settings pointing to PAL
 
 See the [Language Reference](skills/open-prose/compiler.md) for complete documentation.
 

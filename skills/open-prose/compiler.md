@@ -661,9 +661,24 @@ agent file-handler:
     read: ["*.md", "*.txt"]
     write: ["output/"]
     bash: deny
+
+# External CLI agent
+agent codex-reviewer:
+  model: codex
+  role: codereviewer
+  prompt: "You are a security-focused code reviewer"
+
+# External CLI agent without role
+agent gemini-researcher:
+  model: gemini
+  prompt: "You research topics using Google's capabilities"
 ```
 
 ### Model Selection
+
+OpenProse supports two categories of models:
+
+**Native Models** (executed via Task tool):
 
 | Model    | Use Case                              |
 | -------- | ------------------------------------- |
@@ -671,22 +686,59 @@ agent file-handler:
 | `sonnet` | Balanced performance; general purpose |
 | `opus`   | Complex reasoning; detailed analysis  |
 
+**External CLI Models** (executed via PAL-MCP clink):
+
+| Model       | CLI         | Notes                          |
+| ----------- | ----------- | ------------------------------ |
+| `codex`     | Codex CLI   | OpenAI                         |
+| `gemini`    | Gemini CLI  | Google                         |
+| `claude`    | Claude CLI  | Anthropic (separate instance)  |
+
+External CLI models can use the `role:` property:
+
+```prose
+agent reviewer:
+  model: codex
+  role: codereviewer     # Maps to clink role parameter
+  prompt: "Review for security issues"
+```
+
+Available roles depend on the CLI configuration (typically: `default`, `codereviewer`, `planner`).
+
+#### External CLI Constraints
+
+| Property       | Behavior with External CLI                      |
+| -------------- | ----------------------------------------------- |
+| `model:`       | Required; specifies CLI name                    |
+| `role:`        | Optional; maps to clink role                    |
+| `prompt:`      | Supported; included in clink prompt             |
+| `context:`     | Supported; expanded into prompt text            |
+| `retry:`       | Supported; retries clink call on failure        |
+| `persist:`     | **Not supported**; each call is independent     |
+| `skills:`      | **Not applicable**; CLI has own capabilities    |
+| `permissions:` | **Not applicable**; CLI runs in own environment |
+
 ### Execution Semantics
 
 When a session references an agent:
 
-1. The agent's `model` property determines which Claude model is used
+1. The agent's `model` property determines which model is used
 2. The agent's `prompt` property is included as system context
 3. Session properties can override agent defaults
+4. Native models (opus, sonnet, haiku) use Task tool; external CLI models use clink
 
 ### Validation Rules
 
-| Check                 | Severity | Message                        |
-| --------------------- | -------- | ------------------------------ |
-| Duplicate agent name  | Error    | Agent already defined          |
-| Invalid model value   | Error    | Must be sonnet, opus, or haiku |
-| Empty prompt property | Warning  | Consider providing a prompt    |
-| Duplicate property    | Error    | Property already specified     |
+| Check                 | Severity | Message                                                       |
+| --------------------- | -------- | ------------------------------------------------------------- |
+| Duplicate agent name  | Error    | Agent already defined                                         |
+| Invalid model value   | Error    | Must be native (sonnet/opus/haiku) or external CLI            |
+| Empty prompt property | Warning  | Consider providing a prompt                                   |
+| Duplicate property    | Error    | Property already specified                                    |
+| role: without ext CLI | Warning  | role: property only applies to external CLI models            |
+| skills: with ext CLI  | Warning  | skills: property not applicable to external CLI models        |
+| permissions: ext CLI  | Warning  | permissions: property not applicable to external CLI models   |
+| persist: with ext CLI | Error    | persist: not supported with external CLI models               |
 
 ---
 
@@ -2865,7 +2917,8 @@ programCall → IDENTIFIER "(" ( IDENTIFIER ":" expression )* ")"
 
 # Definitions
 agentDef    → "agent" IDENTIFIER ":" NEWLINE INDENT agentProperty* DEDENT
-agentProperty → "model:" ( "sonnet" | "opus" | "haiku" )
+agentProperty → "model:" modelSpec
+              | "role:" string                                      # For external CLI only
               | "prompt:" string
               | "persist:" ( "true" | "project" | string )
               | "context:" ( IDENTIFIER | array | objectContext )
@@ -2873,6 +2926,11 @@ agentProperty → "model:" ( "sonnet" | "opus" | "haiku" )
               | "backoff:" ( "none" | "linear" | "exponential" )
               | "skills:" "[" string* "]"
               | "permissions:" NEWLINE INDENT permission* DEDENT
+
+# Model Specification
+modelSpec     → nativeModel | externalModel
+nativeModel   → "sonnet" | "opus" | "haiku"
+externalModel → "codex" | "gemini" | "claude"  # External CLI models
 blockDef    → "block" IDENTIFIER params? ":" NEWLINE INDENT statement* DEDENT
 params      → "(" IDENTIFIER ( "," IDENTIFIER )* ")"
 
@@ -2912,7 +2970,8 @@ arrowExpr   → session ( "->" session )+
 session     → "session" ( string | ":" IDENTIFIER | IDENTIFIER ":" IDENTIFIER )
               ( NEWLINE INDENT sessionProperty* DEDENT )?
 resumeStmt  → "resume" ":" IDENTIFIER ( NEWLINE INDENT sessionProperty* DEDENT )?
-sessionProperty → "model:" ( "sonnet" | "opus" | "haiku" )
+sessionProperty → "model:" modelSpec
+                | "role:" string                                    # For external CLI only
                 | "prompt:" string
                 | "context:" ( IDENTIFIER | array | objectContext )
                 | "retry:" NUMBER

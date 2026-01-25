@@ -346,7 +346,8 @@ params := "(" NAME ("," NAME)\* ")"
 
 # Agent Properties
 
-property := "model:" ("sonnet" | "opus" | "haiku")
+property := "model:" modelSpec
+| "role:" STRING                              # For external CLI only
 | "prompt:" STRING
 | "persist:" ("true" | "project" | "user" | STRING)
 | "context:" (NAME | "[" NAME* "]" | "{" NAME* "}")
@@ -354,6 +355,11 @@ property := "model:" ("sonnet" | "opus" | "haiku")
 | "backoff:" ("none" | "linear" | "exponential")
 | "skills:" "[" STRING* "]"
 | "permissions:" INDENT permission\* DEDENT
+
+# Model Specification
+modelSpec := nativeModel | externalModel
+nativeModel := "sonnet" | "opus" | "haiku"
+externalModel := "codex" | "gemini" | "claude"
 
 # Sessions
 
@@ -561,6 +567,103 @@ Session properties override agent defaults:
 1. Session-level `model:` overrides agent `model:`
 2. Session-level `prompt:` replaces (not appends) agent `prompt:`
 3. Agent `prompt:` becomes system context if session has its own prompt
+
+### External CLI Models (clink)
+
+When the VM encounters an agent with a non-native model, execute via PAL-MCP's clink tool instead of Task tool.
+
+**Native models** (use Task tool):
+- `opus`, `sonnet`, `haiku`
+
+**External CLI models** (use clink):
+- `codex`, `gemini`, `claude`, and any CLI configured in PAL-MCP
+
+| model | CLI | Notes |
+|-------|-----|-------|
+| `codex` | Codex CLI | OpenAI |
+| `gemini` | Gemini CLI | Google |
+| `claude` | Claude CLI | Anthropic (separate instance) |
+
+#### Agent Properties for External CLI
+
+| Property | Purpose |
+|----------|---------|
+| `model:` | CLI name (codex, gemini, etc.) |
+| `role:` | Optional role (codereviewer, planner, default) |
+| `prompt:` | System prompt |
+
+```prose
+agent reviewer:
+  model: codex
+  role: codereviewer
+  prompt: "Review for security issues"
+
+let review = session: reviewer
+  prompt: "Audit src/auth.ts"
+  context: { diff }
+```
+
+#### Execution
+
+For external CLI models:
+
+1. Build the prompt (agent prompt + session prompt + context)
+2. Call: `clink with <model> [role] to "<prompt>"`
+3. Capture result and write to bindings
+
+The above example executes as:
+
+```
+clink with codex codereviewer to "Review for security issues
+
+Audit src/auth.ts
+
+Context:
+- diff: [content from bindings/diff.md]"
+```
+
+#### State Management for External CLI
+
+Results from external CLI are stored in bindings with a `via: clink` field:
+
+```markdown
+# research
+
+kind: let
+model: codex
+via: clink
+
+source:
+```prose
+let research = session: codex_agent
+  prompt: "Investigate this"
+```
+
+[Result from Codex]
+```
+
+#### Constraints
+
+| Item | Constraint |
+|------|------------|
+| Parallel execution | clink runs sequentially (PAL-MCP limitation) |
+| Context | External CLI has independent context (not shared with main session) |
+| `skills:` | Not applicable to external CLI |
+| `permissions:` | Not applicable to external CLI |
+| `persist:` | Not supported for external CLI (each call is independent) |
+
+#### Error Handling
+
+```prose
+session: codex_impl
+  prompt: "Implement feature"
+  retry: 3  # Retries on clink failure
+```
+
+On clink failure:
+- If `retry:` specified, retry up to N times
+- Otherwise, propagate error
+- Catchable with try/catch
 
 ---
 
